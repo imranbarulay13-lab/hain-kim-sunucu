@@ -46,31 +46,56 @@ export class GameRoom {
     const lobi = this.env.LOBBY.get(this.env.LOBBY.idFromName("ana"));
     await lobi.fetch("https://lobi/say?kod=" + kod + "&n=" + sayi);
   }
+  digerlerine(ws, obj) {
+    const m = JSON.stringify(obj);
+    for (const s of this.ctx.getWebSockets()) {
+      if (s !== ws) { try { s.send(m); } catch (e) {} }
+    }
+  }
   async fetch(request) {
     const kod = new URL(request.url).pathname.split("/")[2].toUpperCase();
     await this.ctx.storage.put("kod", kod);
     if (this.ctx.getWebSockets().length >= MAX) {
       return new Response("Oda dolu", { status: 403 });
     }
+    const n = ((await this.ctx.storage.get("n")) || 0) + 1;
+    await this.ctx.storage.put("n", n);
+    const kimlik = { id: "o" + n, ad: "Oyuncu " + n };
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
-    const sayi = this.ctx.getWebSockets().length;
-    server.send(JSON.stringify({ t: "hosgeldin", kod: kod, sayi: sayi }));
-    await this.bildir(sayi);
+    server.serializeAttachment(kimlik);
+    const hepsi = this.ctx.getWebSockets();
+    const oyuncular = hepsi.filter((s) => s !== server).map((s) => s.deserializeAttachment()).filter(Boolean);
+    server.send(JSON.stringify({ t: "hosgeldin", kod: kod, sayi: hepsi.length, id: kimlik.id, ad: kimlik.ad, oyuncular: oyuncular }));
+    this.digerlerine(server, { t: "girdi", id: kimlik.id, ad: kimlik.ad, sayi: hepsi.length });
+    await this.bildir(hepsi.length);
     return new Response(null, { status: 101, webSocket: client });
   }
   async webSocketMessage(ws, message) {
-    for (const s of this.ctx.getWebSockets()) {
-      if (s !== ws) s.send(message);
+    if (typeof message !== "string" || message.length > 400) return;
+    let d;
+    try { d = JSON.parse(message); } catch (e) { return; }
+    if (d.t !== "p") return;
+    const a = ws.deserializeAttachment();
+    if (!a) return;
+    this.digerlerine(ws, { t: "p", id: a.id, x: d.x, y: d.y, z: d.z, r: d.r, s: d.s, c: d.c });
+  }
+  async ayril(ws) {
+    const a = ws.deserializeAttachment();
+    const kalan = this.ctx.getWebSockets().filter((s) => s !== ws);
+    if (a) {
+      const m = JSON.stringify({ t: "cikti", id: a.id, sayi: kalan.length });
+      for (const s of kalan) { try { s.send(m); } catch (e) {} }
     }
+    await this.bildir(kalan.length);
   }
   async webSocketClose(ws, code) {
-    ws.close(code, "bye");
-    await this.bildir(this.ctx.getWebSockets().filter((s) => s !== ws).length);
+    try { ws.close(1000, "bye"); } catch (e) {}
+    await this.ayril(ws);
   }
   async webSocketError(ws) {
-    await this.bildir(this.ctx.getWebSockets().filter((s) => s !== ws).length);
+    await this.ayril(ws);
   }
 }
 
