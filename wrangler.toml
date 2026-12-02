@@ -2,6 +2,9 @@ name = "hain-kim-sunucu"
 main = "src/index.js"
 compatibility_date = "2026-09-01"
 
+[assets]
+directory = "./public"
+
 [[durable_objects.bindings]]
 name = "GAME_ROOM"
 class_name = "GameRoom"
@@ -16,5 +19,4 @@ new_sqlite_classes = ["GameRoom"]
 
 [[migrations]]
 tag = "v2"
-new_sqlite_classes = ["Lobby"][assets]
-directory = "./public"
+new_sqlite_classes = ["Lobby"]
